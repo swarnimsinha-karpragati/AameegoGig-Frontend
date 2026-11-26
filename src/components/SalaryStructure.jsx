@@ -104,6 +104,9 @@ const SalaryStructure = () => {
     const [formLoading, setFormLoading] = useState(false);
     const [error, setError] = useState("");
     const [copiedStructureName, setCopiedStructureName] = useState("");
+    // Edit-only: re-split every assigned employee from the updated structure.
+    const [resplitAssigned, setResplitAssigned] = useState(false);
+    const [notice, setNotice] = useState("");
 
     // Per-component override modal state
     const [overrideTarget, setOverrideTarget] = useState(null); // { comp, category }
@@ -202,6 +205,8 @@ const SalaryStructure = () => {
             deductions: []
         });
         setError("");
+        setResplitAssigned(false);
+        setNotice("");
         setShowModal(true);
     };
 
@@ -228,6 +233,8 @@ const SalaryStructure = () => {
             deductions: parsedDeductions
         });
         setError("");
+        setResplitAssigned(false);
+        setNotice("");
         setShowModal(true);
     };
 
@@ -492,16 +499,31 @@ const SalaryStructure = () => {
                 name: trimmedName,
                 description: trimmedDesc,
                 earnings: sortByGlobalOrder(newStructure.earnings),
-                deductions: sortByGlobalOrder(newStructure.deductions)
+                deductions: sortByGlobalOrder(newStructure.deductions),
+                // Only meaningful when editing an existing structure.
+                ...(editingId ? { resplitAssignedEmployees: resplitAssigned } : {})
             };
 
-            if (editingId) {
-                await updateSalaryStructure(user.vendorId, editingId, payload);
-            } else {
-                await createSalaryStructure(payload);
-            }
+            const res = editingId
+                ? await updateSalaryStructure(user.vendorId, editingId, payload)
+                : await createSalaryStructure(payload);
 
             setShowModal(false);
+            setResplitAssigned(false);
+
+            const resplitInfo = res?.data?.resplit;
+            if (resplitInfo) {
+                setNotice(
+                    res?.data?.message ||
+                    `Salary split refreshed for ${resplitInfo.updated} of ${resplitInfo.assigned} assigned employee(s). Annual CTC was kept unchanged.`
+                );
+                setTimeout(() => {
+                    if (isMounted.current) setNotice("");
+                }, 8000);
+            } else {
+                setNotice("");
+            }
+
             await fetchData();
         } catch (err) {
             setError(err.response?.data?.message || "Failed to save salary structure. Please try again.");
@@ -533,6 +555,13 @@ const SalaryStructure = () => {
                 <div className="salary-cm__msg error" style={{ marginBottom: "20px", display: "flex", alignItems: "center", gap: "8px" }}>
                     <AlertCircle size={18} />
                     {globalError}
+                </div>
+            )}
+
+            {notice && (
+                <div className="salary-cm__msg success" style={{ marginBottom: "20px", display: "flex", alignItems: "center", gap: "8px" }}>
+                    <Check size={18} />
+                    {notice}
                 </div>
             )}
 
@@ -708,6 +737,28 @@ const SalaryStructure = () => {
                                         />
                                     </div>
                                 </div>
+
+                                {editingId && (
+                                    <div className="salary-cm__resplit" style={{ margin: "0 0 16px", padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: 10, background: "#f8fafc" }}>
+                                        <label className="salary-cm__check" style={{ padding: 0, borderBottom: "none", alignItems: "flex-start" }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={resplitAssigned}
+                                                onChange={(e) => {
+                                                    setResplitAssigned(e.target.checked);
+                                                    if (error) setError("");
+                                                }}
+                                                disabled={formLoading}
+                                                style={{ marginTop: 2 }}
+                                            />
+                                            <span>Apply this change to all employees assigned to this structure</span>
+                                        </label>
+                                        <p className="salary-cm__hint" style={{ margin: "6px 0 0 28px" }}>
+                                            When checked, every assigned employee's salary is split again from the updated structure.
+                                            Their Annual CTC (or daily wage) stays the same — only the component amounts are recalculated.
+                                        </p>
+                                    </div>
+                                )}
 
                                 <div className="salary-cm__columns">
                                     {/* Earnings Selection Column */}
