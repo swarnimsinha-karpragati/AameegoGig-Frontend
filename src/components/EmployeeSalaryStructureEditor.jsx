@@ -362,6 +362,10 @@ export default forwardRef(function EmployeeSalaryStructureEditor({
         monthlyAmount: isDaily ? 0 : 0,
         dailyAmount: isDaily ? 0 : 0,
         calculationType: c.calculationType || "Custom",
+        rate: c.rate ?? 0,
+        baseComponent: c.baseComponent || "",
+        cap: c.cap ?? null,
+        threshold: c.threshold ?? null,
         enabled: true,
         isEmployerContribution: c.isEmployerContribution || false,
         isPartOfCTC: c.isPartOfCTC !== false,
@@ -547,7 +551,7 @@ export default forwardRef(function EmployeeSalaryStructureEditor({
     <div className="emp-struct-row" key={c.code}>
       <div className="emp-struct-row__label">
         <span className="emp-struct-row__name">{c.name}</span>
-        <span className="emp-struct-row__hint">{c.calculationType || "Custom"}{c.isPartOfCTC === false && <span style={{fontWeight:700, color:"#92400e"}}> · Outside CTC</span>}</span>
+        <span className="emp-struct-row__hint">{c.calculationType || "Custom"}{c.code === "OT" ? <span style={{fontWeight:700, color:"#92400e"}}> · Outside CTC — pay = hours × rate</span> : c.isPartOfCTC === false ? <span style={{fontWeight:700, color:"#92400e"}}> · Outside CTC</span> : null}</span>
       </div>
       <div className="emp-struct-row__amount">
         <input

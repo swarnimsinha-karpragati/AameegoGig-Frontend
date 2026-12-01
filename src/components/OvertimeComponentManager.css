@@ -1,0 +1,265 @@
+/* Overtime Component Manager — dedicated modal for OT configuration */
+
+.ot-cm {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.ot-cm__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: '12px';
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ot-cm__head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.ot-cm__head p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #64748b;
+}
+
+.ot-cm__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ot-cm__columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.ot-cm__col {
+  background: #f8fafc;
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.ot-cm__col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ot-cm__col-head span {
+  font-size: 14px;
+  font-weight: 500;
+  color: #1f2937;
+}
+
+.ot-cm__col-head Layers {
+  opacity: 0.6;
+}
+
+.ot-cm__col--earnings .ot-cm__empty {
+  padding: 32px 0;
+  text-align: center;
+  color: #64748b;
+}
+
+.ot-cm__col--presets {
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.ot-cm__options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ot-cm__preset-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid #f1f5f9;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.ot-cm__preset-row:hover {
+  background: #f1f5f9;
+}
+
+.ot-cm__preset-row input[type="radio"] {
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+.ot-cm__preset-row span {
+  font-size: 13px;
+  color: #374151;
+}
+
+.ot-cm__preset-row span:last-child {
+  margin-left: auto;
+  color: #64748b;
+  font-size: 10px;
+}
+
+.ot-cm__form-section {
+  background: #fff;
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 560px;
+  width: 100%;
+}
+
+.ot-cm__form-group {
+  margin-bottom: 20px;
+}
+
+.ot-cm__form-group label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #374151;
+}
+
+.ot-cm__form-group label span {
+  color: #ef4444;
+  font-weight: normal;
+  font-size: 12px;
+  margin-left: 2px;
+}
+
+.ot-cm__form-group input,
+.ot-cm__form-group select,
+.ot-cm__form-group textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 14px;
+  box-sizing: border-box;
+  transition: border-color 0.2s;
+}
+
+.ot-cm__form-group input:focus,
+.ot-cm__form-group select:focus,
+.ot-cm__form-group textarea:focus {
+  outline: none;
+  border-color: 3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+
+.ot-cm__form-group input[type="number"] {
+  padding: 10px 12px;
+}
+
+.ot-cm__form-group input[type="checkbox"] {
+  width: auto;
+  margin-right: 4px;
+  accent-color: 3b82f6;
+}
+
+.ot-cm__form-group small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.ot-cm__form-group.has-error input {
+  border-color: #ef4444;
+}
+
+.ot-cm__form-group.has-error small {
+  color: #ef4444;
+  font-size: 12px;
+}
+
+.ot-cm__hint {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 4px;
+  display: block;
+}
+
+.ot-cm__check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.ot-cm__modal {
+  width: 90%;
+  max-width: 600px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 20px;
+  padding: 32px;
+  position: relative;
+}
+
+.ot-cm__modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ot-cm__modal-head h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.ot-cm__modal-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  font-size: 18px;
+  transition: background 0.2s;
+}
+
+.ot-cm__modal-close:hover {
+  background: #e2e8f0;
+}
+
+.ot-cm__modal-body {
+  max-height: 600px;
+  overflow-y: auto;
+}
+
+.ot-cm__modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.ot-cm__empty {
+  padding: 48px 0;
+  text-align: center;
+  color: #64748b;
+  font-size: 14px;
+}
