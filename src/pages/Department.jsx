@@ -105,6 +105,8 @@ function Departments() {
     longitude: "",
     geofenceRadiusMeters: "",
     allowOutsideGeofence: true,
+    includeServiceCharge: false,
+    monthlyServiceCharge: "",
   };
 
   const [form, setForm] = useState(initialForm);
@@ -244,6 +246,13 @@ function Departments() {
     setGeoErrors({});
     setFormError("");
 
+    const serviceChargeAmount = toNullableNumber(form.monthlyServiceCharge);
+    if (form.includeServiceCharge && (serviceChargeAmount === null || serviceChargeAmount < 0)) {
+      setFormError("Enter a valid monthly service charge per employee (0 or more).");
+      document.getElementById("dep-service-charge")?.focus();
+      return;
+    }
+
     const payload = {
       vendorId: vendorId,
       name: form.name,
@@ -258,6 +267,10 @@ function Departments() {
       longitude: toNullableNumber(form.longitude),
       geofenceRadiusMeters: toNullableNumber(form.geofenceRadiusMeters),
       allowOutsideGeofence: form.allowOutsideGeofence !== false,
+      includeServiceCharge: Boolean(form.includeServiceCharge),
+      monthlyServiceCharge: form.includeServiceCharge
+        ? serviceChargeAmount || 0
+        : 0,
     };
 
     try {
@@ -288,6 +301,11 @@ function Departments() {
     geofenceRadiusMeters: dep.geofenceRadiusMeters ?? "",
     // Old records without the flag default to allowed (checked).
     allowOutsideGeofence: dep.allowOutsideGeofence !== false,
+    includeServiceCharge: dep.includeServiceCharge === true,
+    monthlyServiceCharge:
+      dep.monthlyServiceCharge === null || dep.monthlyServiceCharge === undefined
+        ? ""
+        : String(dep.monthlyServiceCharge),
   });
 
   const handleView = (dep) => {
@@ -466,6 +484,47 @@ function Departments() {
           </FormField>
         </div>
       </div>
+
+      <FormSection
+        title="Service Charge"
+        description="Wage-sheet only. Service charge never affects employee pay, CTC, or employer contributions."
+      >
+        <FormField label="Include Service Charge in Payroll" htmlFor="dep-include-service-charge">
+          <select
+            id="dep-include-service-charge"
+            name="includeServiceCharge"
+            value={form.includeServiceCharge ? "yes" : "no"}
+            onChange={(e) =>
+              setForm((prev) => ({
+                ...prev,
+                includeServiceCharge: e.target.value === "yes",
+                monthlyServiceCharge:
+                  e.target.value === "yes" ? prev.monthlyServiceCharge : "",
+              }))
+            }
+            disabled={isDisabled}
+          >
+            <option value="no">No</option>
+            <option value="yes">Yes</option>
+          </select>
+        </FormField>
+        {form.includeServiceCharge ? (
+          <FormField label="Monthly Service Charge per Employee (₹)" htmlFor="dep-service-charge">
+            <input
+              id="dep-service-charge"
+              name="monthlyServiceCharge"
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={form.monthlyServiceCharge}
+              onChange={handleChange}
+              disabled={isDisabled}
+              placeholder="e.g. 500"
+            />
+          </FormField>
+        ) : null}
+      </FormSection>
 
       <FormSection title="Attendance Geofence" description="Site location and allowed radius in meters for attendance marking. Leave all three empty for no geofence.">
         {/* <FormField label="Latitude" htmlFor="dep-latitude">

@@ -547,23 +547,32 @@ export default forwardRef(function EmployeeSalaryStructureEditor({
   const renderRow = (c) => {
     const amountKey = isDaily ? "dailyAmount" : "monthlyAmount";
     const val = c[amountKey] ?? c.monthlyAmount ?? 0;
+    // Overtime is paid separately from attendance (hours × rate) and is never
+    // part of the CTC split — show only the component name, no amount.
+    const isOT = String(c.code || "").toUpperCase() === "OT";
     return (
     <div className="emp-struct-row" key={c.code}>
       <div className="emp-struct-row__label">
         <span className="emp-struct-row__name">{c.name}</span>
-        <span className="emp-struct-row__hint">{c.calculationType || "Custom"}{c.code === "OT" ? <span style={{fontWeight:700, color:"#92400e"}}> · Outside CTC — pay = hours × rate</span> : c.isPartOfCTC === false ? <span style={{fontWeight:700, color:"#92400e"}}> · Outside CTC</span> : null}</span>
+        <span className="emp-struct-row__hint">{isOT ? <span style={{fontWeight:700, color:"#92400e"}}> · Outside CTC — paid from attendance hours × rate</span> : <>{c.calculationType || "Custom"}{c.isPartOfCTC === false ? <span style={{fontWeight:700, color:"#92400e"}}> · Outside CTC</span> : null}</>}</span>
       </div>
       <div className="emp-struct-row__amount">
-        <input
-          type="number"
-          min="0"
-          step="1"
-          value={val === 0 ? '' : val}
-          onChange={(e) => updateComponentAmount(c.code, e.target.value)}
-          placeholder="0"
-          disabled={!isRevising || calculating || saving}
-        />
-        {isDaily && <span style={{fontSize:10, color:"#64748b", marginLeft:4}}>/day</span>}
+        {isOT ? (
+          <span style={{fontSize:12, color:"#92400e", fontWeight:600}}>Not in CTC</span>
+        ) : (
+          <>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={val === 0 ? '' : val}
+              onChange={(e) => updateComponentAmount(c.code, e.target.value)}
+              placeholder="0"
+              disabled={!isRevising || calculating || saving}
+            />
+            {isDaily && <span style={{fontSize:10, color:"#64748b", marginLeft:4}}>/day</span>}
+          </>
+        )}
       </div>
     </div>
   )};
