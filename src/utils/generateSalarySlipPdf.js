@@ -162,7 +162,17 @@ export async function downloadPayrollPdf(record, { isAdminOrHR = false } = {}) {
   const monthStr = `${record.year}-${String(monthNum).padStart(2, "0")}`;
   const previewRes = await previewPayroll({ employeeId: record.employeeCode, month: monthStr });
   const details = previewRes.data.data;
-  const { earnings, deductions } = resolvePayrollLines(details);
+  
+  // Extract salary structure earnings from record if available, 
+  // otherwise use empty object (OT rate computation will fall back to record.overtimePay)
+  let salaryStructure = {};
+  if (record.structureEarnings) {
+    salaryStructure = { earnings: record.structureEarnings };
+  } else if (record.structure?.earnings) {
+    salaryStructure = { earnings: record.structure.earnings };
+  }
+  
+  const { earnings, deductions } = resolvePayrollLines(details, salaryStructure);
 
   await generateSalarySlipPdf({
     month: `${details.month} ${details.year}`,

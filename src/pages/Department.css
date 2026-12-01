@@ -371,6 +371,7 @@
 
 /* Global Form Resets */
 .manage-depts-field input[type="text"],
+.manage-depts-field input[type="number"],
 .manage-depts-field select,
 .manage-depts-field textarea {
   width: 100%;
@@ -385,6 +386,7 @@
 }
 
 .manage-depts-field input[type="text"]:focus,
+.manage-depts-field input[type="number"]:focus,
 .manage-depts-field select:focus,
 .manage-depts-field textarea:focus {
   border-color: #3b82f6;
