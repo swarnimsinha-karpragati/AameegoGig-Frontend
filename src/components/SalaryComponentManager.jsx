@@ -12,6 +12,7 @@ import {
 import { validateField } from "../utils/inputValidation";
 import "./SalaryComponentManager.css";
 import Button from "./Button";
+import { OvertimeComponentModal } from "./OvertimeComponentManager";
 
 const CALC_LABELS = {
   FixedMonthly: "Fixed monthly",
@@ -32,6 +33,7 @@ const codes = [
   { code: "SPECIAL", name: "Special Allowance", category: "Earning" },
   { code: "BONUS", name: "Performance Bonus", category: "Earning" },
   { code: "CCA", name: "City Compensatory Allowance", category: "Earning" },
+  { code: "OT", name: "Overtime", category: "Earning" },
   { code: "PF_EE", name: "Employee Provident Fund", category: "Deduction", isEmployerContribution: false },
   { code: "ESIC_EE", name: "Employee State Insurance", category: "Deduction", isEmployerContribution: false },
   { code: "PT", name: "Professional Tax", category: "Deduction", isEmployerContribution: false },
@@ -89,6 +91,9 @@ const emptyForm = {
   departments: [],
   slabs: [],
 };
+
+// Overtime is configured through a dedicated modal (OvertimeComponentModal),
+// not the generic component form. OT is always paid per hour and outside CTC.
 
 // Helpers for formula validation & preview
 const validateFormulaLocal = (expr, selfCode, allComponents) => {
@@ -172,6 +177,8 @@ export default function SalaryComponentManager() {
   const [msg, setMsg] = useState("");
   const [templates, setTemplates] = useState([]);
   const [formulaComponentPick, setFormulaComponentPick] = useState("");
+  const [otModalOpen, setOtModalOpen] = useState(false);
+  const [otEditing, setOtEditing] = useState(null);
 
   const isMounted = useRef(true);
   const formulaInputRef = useRef(null);
@@ -227,6 +234,12 @@ export default function SalaryComponentManager() {
   };
 
   const openEdit = (comp) => {
+    // Overtime uses its own dedicated modal.
+    if (comp.code === "OT") {
+      setOtEditing(comp);
+      setOtModalOpen(true);
+      return;
+    }
     setEditing(comp.code);
     // Normalize calculationType: map legacy Formula to CustomFormula for UI
     const normalized = comp.calculationType === "Formula" ? "CustomFormula" : comp.calculationType;
@@ -479,6 +492,12 @@ export default function SalaryComponentManager() {
         category: "Earning",
         isEmployerContribution: false,
       }));
+    } else if (val === "OT") {
+      // Overtime has a dedicated modal with a per-hour rate only.
+      setSelectedPreset("");
+      setShowModal(false);
+      setOtEditing(null);
+      setOtModalOpen(true);
     } else {
       const preset = codes.find(c => c.code === val);
       if (preset) {
@@ -495,6 +514,12 @@ export default function SalaryComponentManager() {
 
   const getCalcLabel = (comp) => {
     const t = comp.calculationType;
+    const codeU = String(comp.code || "").toUpperCase();
+    if (codeU === "OT") {
+      return t === "FixedMonthly" || t === "Manual"
+        ? "Overtime (fixed or hours × hourly rate)"
+        : t;
+    }
     if (FORMULA_TYPES.has(t)) {
       const expr = comp.formulaExpression || "";
       return expr ? `Custom: ${expr.length > 30 ? expr.slice(0,30)+"…" : expr}` : "Custom Formula";
@@ -882,6 +907,21 @@ export default function SalaryComponentManager() {
         </div>,
         document.body
       )}
+
+      <OvertimeComponentModal
+        open={otModalOpen}
+        component={otEditing}
+        components={components}
+        onClose={() => {
+          setOtModalOpen(false);
+          setOtEditing(null);
+        }}
+        onSaved={() => {
+          load();
+          setMsg(otEditing ? "Overtime component updated successfully." : "Overtime component added successfully.");
+          setTimeout(() => { if (isMounted.current) setMsg(""); }, 3000);
+        }}
+      />
     </div>
   );
 }

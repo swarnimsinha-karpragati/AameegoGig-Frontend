@@ -104,6 +104,9 @@ const SalaryStructure = () => {
     const [formLoading, setFormLoading] = useState(false);
     const [error, setError] = useState("");
     const [copiedStructureName, setCopiedStructureName] = useState("");
+    // Edit-only: re-split every assigned employee from the updated structure.
+    const [resplitAssigned, setResplitAssigned] = useState(false);
+    const [notice, setNotice] = useState("");
 
     // Per-component override modal state
     const [overrideTarget, setOverrideTarget] = useState(null); // { comp, category }
@@ -111,6 +114,9 @@ const SalaryStructure = () => {
     const [overrideError, setOverrideError] = useState("");
     const [formulaComponentPick, setFormulaComponentPick] = useState("");
     const formulaInputRef = useRef(null);
+
+    // Helper to check if component is OT
+    const isOvertimeComponent = (comp) => comp && comp.code === "OT";
 
     // Use a ref to check if component is mounted to prevent state updates on unmounted component
     const isMounted = useRef(true);
@@ -202,6 +208,8 @@ const SalaryStructure = () => {
             deductions: []
         });
         setError("");
+        setResplitAssigned(false);
+        setNotice("");
         setShowModal(true);
     };
 
@@ -228,6 +236,8 @@ const SalaryStructure = () => {
             deductions: parsedDeductions
         });
         setError("");
+        setResplitAssigned(false);
+        setNotice("");
         setShowModal(true);
     };
 
@@ -307,9 +317,14 @@ const SalaryStructure = () => {
         if (!entry) return;
         const effective = getEffectiveComponent(comp, entry);
         const normalizedType = effective.calculationType === "Formula" ? "CustomFormula" : (effective.calculationType || "FixedMonthly");
+        const isOT = isOvertimeComponent(comp);
+        let otMode = normalizedType;
+        if (isOT && !["FixedMonthly", "PercentOfComponent", "CustomFormula"].includes(otMode)) {
+            otMode = "FixedMonthly";
+        }
         setOverrideTarget({ comp, category });
         setOverrideForm({
-            calculationType: normalizedType,
+            calculationType: isOT ? otMode : normalizedType,
             rate: effective.rate || 0,
             baseComponent: effective.baseComponent || "",
             cap: effective.cap ?? "",
@@ -363,6 +378,65 @@ const SalaryStructure = () => {
         if (!overrideTarget || !overrideForm) return;
         const { comp, category } = overrideTarget;
         const key = category === "Earning" ? "earnings" : "deductions";
+
+        // Overtime overrides only carry the per-hour rate configuration:
+        // fixed rate, % of a base component, or a custom formula (hourly rate).
+        if (isOvertimeComponent(comp)) {
+            const mode = ["FixedMonthly", "PercentOfComponent", "CustomFormula"].includes(overrideForm.calculationType)
+                ? overrideForm.calculationType
+                : "FixedMonthly";
+            if (mode === "FixedMonthly" && !(Number(overrideForm.rate) > 0)) {
+                return setOverrideError("Enter a per-hour rate greater than 0.");
+            }
+            if (mode === "PercentOfComponent") {
+                if (!overrideForm.baseComponent) return setOverrideError("Select the base component for the percentage.");
+                if (!(Number(overrideForm.rate) > 0)) return setOverrideError("Percentage rate must be greater than 0.");
+            }
+            if (mode === "CustomFormula") {
+                const fErr = validateFormulaLocal(overrideForm.formulaExpression, comp.code, componentsList.filter(c => c._id !== comp._id));
+                if (fErr) return setOverrideError(fErr);
+                const evalRes = tryEvaluateFormula(overrideForm.formulaExpression, { BASIC: 30000, HRA: 15000, GROSS: 50000, CTC: 60000 });
+                if (!evalRes.ok) return setOverrideError(`Formula error: ${evalRes.error}`);
+            }
+
+            setNewStructure(prev => {
+                const list = [...(prev[key] || [])];
+                const idx = list.findIndex(e => e.componentId === comp._id);
+                if (idx === -1) return prev;
+                const current = list[idx];
+                const updated = {
+                    ...current,
+                    calculationTypeOverride: mode !== comp.calculationType ? mode : null,
+                    rateOverride: null,
+                    baseComponentOverride: null,
+                    formulaOverride: null,
+                    fixedAmountOverride: null,
+                    capOverride: null,
+                    thresholdOverride: null,
+                };
+                if (mode === "FixedMonthly") {
+                    const globalRate = Number(comp.rate) || 0;
+                    const newRate = Number(overrideForm.rate) || 0;
+                    updated.rateOverride = newRate !== globalRate ? newRate : null;
+                } else if (mode === "PercentOfComponent") {
+                    const globalRate = Number(comp.rate) || 0;
+                    const newRate = Number(overrideForm.rate) || 0;
+                    updated.rateOverride = newRate !== globalRate ? newRate : null;
+                    updated.baseComponentOverride =
+                        overrideForm.baseComponent && overrideForm.baseComponent !== (comp.baseComponent || "")
+                            ? String(overrideForm.baseComponent).toUpperCase()
+                            : null;
+                } else {
+                    const globalFormula = (comp.formulaExpression || "").trim();
+                    const newFormula = (overrideForm.formulaExpression || "").trim();
+                    updated.formulaOverride = newFormula !== globalFormula ? newFormula : null;
+                }
+                list[idx] = updated;
+                return { ...prev, [key]: list };
+            });
+            handleCloseOverride();
+            return;
+        }
         // Validation per calculation type
         if (overrideForm.calculationType === "PercentOfComponent" && !overrideForm.baseComponent) {
             return setOverrideError("Please select a Base Component for this calculation type.");
@@ -399,6 +473,11 @@ const SalaryStructure = () => {
                 } else {
                     updated.baseComponentOverride = null;
                 }
+            } else if (isOvertimeComponent(comp) && overrideForm.calculationType === "FixedMonthly") {
+                // For OT FixedMonthly, always store rate override so it persists
+                // Store explicitly: 0 means hourly rate of 0, null means use global rate
+                updated.rateOverride = overrideForm.rate === "" || overrideForm.rate === null ? null : Number(overrideForm.rate);
+                // Fixed amount handling below will also apply
             } else {
                 updated.rateOverride = null;
                 updated.baseComponentOverride = null;
@@ -492,16 +571,31 @@ const SalaryStructure = () => {
                 name: trimmedName,
                 description: trimmedDesc,
                 earnings: sortByGlobalOrder(newStructure.earnings),
-                deductions: sortByGlobalOrder(newStructure.deductions)
+                deductions: sortByGlobalOrder(newStructure.deductions),
+                // Only meaningful when editing an existing structure.
+                ...(editingId ? { resplitAssignedEmployees: resplitAssigned } : {})
             };
 
-            if (editingId) {
-                await updateSalaryStructure(user.vendorId, editingId, payload);
-            } else {
-                await createSalaryStructure(payload);
-            }
+            const res = editingId
+                ? await updateSalaryStructure(user.vendorId, editingId, payload)
+                : await createSalaryStructure(payload);
 
             setShowModal(false);
+            setResplitAssigned(false);
+
+            const resplitInfo = res?.data?.resplit;
+            if (resplitInfo) {
+                setNotice(
+                    res?.data?.message ||
+                    `Salary split refreshed for ${resplitInfo.updated} of ${resplitInfo.assigned} assigned employee(s). Annual CTC was kept unchanged.`
+                );
+                setTimeout(() => {
+                    if (isMounted.current) setNotice("");
+                }, 8000);
+            } else {
+                setNotice("");
+            }
+
             await fetchData();
         } catch (err) {
             setError(err.response?.data?.message || "Failed to save salary structure. Please try again.");
@@ -512,6 +606,7 @@ const SalaryStructure = () => {
 
     const availableEarnings = componentsList.filter((c) => c.category === "Earning");
     const availableDeductions = componentsList.filter((c) => c.category === "Deduction");
+    const overrideIsOvertime = overrideTarget ? isOvertimeComponent(overrideTarget.comp) : false;
 
     return (
         <div className="salary-structure">
@@ -533,6 +628,13 @@ const SalaryStructure = () => {
                 <div className="salary-cm__msg error" style={{ marginBottom: "20px", display: "flex", alignItems: "center", gap: "8px" }}>
                     <AlertCircle size={18} />
                     {globalError}
+                </div>
+            )}
+
+            {notice && (
+                <div className="salary-cm__msg success" style={{ marginBottom: "20px", display: "flex", alignItems: "center", gap: "8px" }}>
+                    <Check size={18} />
+                    {notice}
                 </div>
             )}
 
@@ -709,6 +811,28 @@ const SalaryStructure = () => {
                                     </div>
                                 </div>
 
+                                {editingId && (
+                                    <div className="salary-cm__resplit" style={{ margin: "0 0 16px", padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: 10, background: "#f8fafc" }}>
+                                        <label className="salary-cm__check" style={{ padding: 0, borderBottom: "none", alignItems: "flex-start" }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={resplitAssigned}
+                                                onChange={(e) => {
+                                                    setResplitAssigned(e.target.checked);
+                                                    if (error) setError("");
+                                                }}
+                                                disabled={formLoading}
+                                                style={{ marginTop: 2 }}
+                                            />
+                                            <span>Apply this change to all employees assigned to this structure</span>
+                                        </label>
+                                        <p className="salary-cm__hint" style={{ margin: "6px 0 0 28px" }}>
+                                            When checked, every assigned employee's salary is split again from the updated structure.
+                                            Their Annual CTC (or daily wage) stays the same — only the component amounts are recalculated.
+                                        </p>
+                                    </div>
+                                )}
+
                                 <div className="salary-cm__columns">
                                     {/* Earnings Selection Column */}
                                     <div className="salary-cm__col">
@@ -811,18 +935,98 @@ const SalaryStructure = () => {
                             {overrideError && <div className="salary-cm__msg error" style={{display:"flex", alignItems:"center", gap:8}}><AlertCircle size={16}/>{overrideError}</div>}
 
                             <div className="salary-cm__field">
-                                <label>Calculation type for this structure</label>
+                                <label>{overrideIsOvertime ? "How is the hourly overtime rate set?" : "Calculation type for this structure"}</label>
                                 <select value={overrideForm.calculationType} onChange={e=>handleOverrideChange("calculationType", e.target.value)}>
-                                    {Object.entries(CALC_LABELS).map(([k,v])=> <option key={k} value={k}>{v}</option>)}
+                                    {overrideIsOvertime ? (
+                                        <>
+                                            <option value="FixedMonthly">Fixed per-hour rate</option>
+                                            <option value="PercentOfComponent">% of component (per hour)</option>
+                                            <option value="CustomFormula">Custom formula (per hour)</option>
+                                        </>
+                                    ) : (
+                                        Object.entries(CALC_LABELS).map(([k,v])=> <option key={k} value={k}>{v}</option>)
+                                    )}
                                 </select>
-                                <div className="salary-cm__hint">Global is <b>{CALC_LABELS[overrideTarget.comp.calculationType] || overrideTarget.comp.calculationType}</b>. Changing here affects only this structure’s split & payroll.</div>
+                                <div className="salary-cm__hint">
+                                    {overrideIsOvertime
+                                        ? "Overtime pay = overtime hours × hourly rate. This override applies only to this structure and stays outside CTC."
+                                        : <>Global is <b>{CALC_LABELS[overrideTarget.comp.calculationType] || overrideTarget.comp.calculationType}</b>. Changing here affects only this structure’s split & payroll.</>}
+                                </div>
                             </div>
+
+                            {overrideIsOvertime && overrideForm.calculationType === "FixedMonthly" && (
+                                <div className="salary-cm__field">
+                                    <label>Per-hour rate (₹/hr) <span style={{color:"#ef4444"}}>*</span></label>
+                                    <input type="number" min="0" step="1" value={overrideForm.rate} onChange={e=>handleOverrideChange("rate", e.target.value)} placeholder="e.g. 250" />
+                                    <div className="salary-cm__hint">Overtime pay = overtime hours × ₹{Number(overrideForm.rate) || 0}/hr. Global: ₹{overrideTarget.comp.rate ?? 0}/hr</div>
+                                </div>
+                            )}
+
+                            {overrideIsOvertime && overrideForm.calculationType === "PercentOfComponent" && (
+                                <div className="salary-cm__grid2">
+                                    <div className="salary-cm__field">
+                                        <label>Base component <span style={{color:"#ef4444"}}>*</span></label>
+                                        <select value={overrideForm.baseComponent} onChange={e=>handleOverrideChange("baseComponent", e.target.value)}>
+                                            <option value="" disabled>Select base…</option>
+                                            {componentsList.filter(c=>c._id!==overrideTarget.comp._id && c.category === "Earning").map(c=> <option key={c._id} value={c.code}>{c.name} ({c.code})</option>)}
+                                        </select>
+                                        <div className="salary-cm__hint">Global: {overrideTarget.comp.baseComponent || "—"}</div>
+                                    </div>
+                                    <div className="salary-cm__field">
+                                        <label>Percentage (12 = 12%) <span style={{color:"#ef4444"}}>*</span></label>
+                                        <input type="number" min="0" step="1" value={overrideForm.rate*100} onChange={e=>handleOverrideChange("rate", e.target.value/100)} placeholder="e.g. 10" />
+                                        <div className="salary-cm__hint">Per-hour rate = percentage of the base monthly amount. Global: {(Number(overrideTarget.comp.rate || 0)*100).toFixed(2)}%</div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {overrideIsOvertime && overrideForm.calculationType === "CustomFormula" && (
+                                <div className="salary-cm__field">
+                                    <label>Hourly-rate formula <span style={{color:"#ef4444"}}>*</span></label>
+                                    <textarea ref={formulaInputRef} className={`salary-cm__formula-input ${validateFormulaLocal(overrideForm.formulaExpression, overrideTarget.comp.code, componentsList) ? "has-error" : ""}`} value={overrideForm.formulaExpression} onChange={e=>handleOverrideChange("formulaExpression", e.target.value)} placeholder="e.g. BASIC * 0.1" rows={2} />
+                                    <div className="salary-cm__hint">The formula result is the per-hour rate, multiplied by overtime hours. Global: {overrideTarget.comp.formulaExpression || "—"}</div>
+                                    {validateFormulaLocal(overrideForm.formulaExpression, overrideTarget.comp.code, componentsList) && <div className="salary-cm__hint" style={{color:"#ef4444"}}><AlertCircle size={12}/>{validateFormulaLocal(overrideForm.formulaExpression, overrideTarget.comp.code, componentsList)}</div>}
+                                    <div className="salary-cm__formula-row" style={{marginTop:10}}>
+                                        <div className="salary-cm__field" style={{flex:1, marginBottom:0}}>
+                                            <label>Insert component</label>
+                                            <select value={formulaComponentPick} onChange={handleOverrideComponentSelect}>
+                                                <option value="">Select…</option>
+                                                {componentsList.filter(c=>c._id!==overrideTarget.comp._id).map(c=> <option key={c._id} value={c.code}>{c.code} — {c.name}</option>)}
+                                                <option value="GROSS">GROSS — Total earnings</option>
+                                                <option value="CTC">CTC — Monthly CTC</option>
+                                            </select>
+                                        </div>
+                                        <div style={{display:"flex", gap:6, alignItems:"flex-end"}}>
+                                            <button type="button" className="salary-cm__formula-btn ghost" onClick={()=>setOverrideForm(p=>({...p, formulaExpression:""}))}>Clear</button>
+                                            <button type="button" className="salary-cm__formula-btn ghost" onClick={()=>handleOverrideChange("formulaExpression", (overrideForm.formulaExpression||"").slice(0,-1))}>⌫</button>
+                                        </div>
+                                    </div>
+                                    <div className="salary-cm__formula-operators" style={{gridTemplateColumns:"1fr", marginTop:10}}>
+                                        <div className="formula-op-group">
+                                            <span className="formula-op-group-label">Operators</span>
+                                            <div className="formula-op-btns">
+                                                {OPERATORS.map(op=> <button key={op.label} type="button" className="salary-cm__formula-btn op" onClick={()=>insertOverrideFormulaToken(op.token)}>{op.label}</button>)}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {!overrideIsOvertime && (<>
 
                             {(overrideForm.calculationType==="FixedMonthly" || overrideForm.calculationType==="Manual") && (
                                 <div className="salary-cm__field">
                                     <label>Fixed monthly amount (₹)</label>
                                     <input type="number" min="0" value={overrideForm.fixedAmount} onChange={e=>handleOverrideChange("fixedAmount", e.target.value)} />
                                     <div className="salary-cm__hint">Overrides global ₹{overrideTarget.comp.defaultValue ?? 0}</div>
+                                </div>
+                            )}
+
+                            {isOvertimeComponent(overrideTarget.comp) && overrideForm.calculationType === "FixedMonthly" && (
+                                <div className="salary-cm__field">
+                                    <label>Hourly rate (₹/hr)</label>
+                                    <input type="number" min="0" value={overrideForm.rate} onChange={e=>handleOverrideChange("rate", e.target.value)} />
+                                    <div className="salary-cm__hint">Overtime amount = overtime hours × hourly rate. Applied when default amount is 0.</div>
                                 </div>
                             )}
 
@@ -902,6 +1106,7 @@ const SalaryStructure = () => {
                                 </label>
                                 <div className="salary-cm__hint">Global: {overrideTarget.comp.isPartOfCTC ? "Yes, part of CTC" : "No, outside CTC"} — override applies only to this structure</div>
                             </div> */}
+                            </>)}
                         </div>
                         <div className="salary-cm__modal-foot">
                             <Button className="secondary-btn" onClick={handleResetOverride} style={{marginRight:"auto", border:"1px dashed #cbd5e1", background:"#fff"}}>Reset to global</Button>

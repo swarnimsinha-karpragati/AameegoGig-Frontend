@@ -11,6 +11,7 @@ function SearchableEmployeeSelectServer({
   controlClassName = "month-mark-control",
   excludeIds = [],
   dropDirection = "up",
+  includeExited = false,
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -32,6 +33,7 @@ function SearchableEmployeeSelectServer({
         const res = await searchEmployees({
           search: term,
           limit: 50,
+          ...(includeExited ? { includeExited: true } : {}),
         });
         const excluded = new Set(excludeKey ? excludeKey.split(",") : []);
         const fetchedList = (res.data.employees || []).filter(
@@ -55,7 +57,7 @@ function SearchableEmployeeSelectServer({
         if (requestId === requestIdRef.current) setLoading(false);
       }
     }, 200);
-  }, [value, excludeKey]);
+  }, [value, excludeKey, includeExited]);
 
   useEffect(() => {
     setSelectedEmployee(null);
@@ -150,7 +152,7 @@ function SearchableEmployeeSelectServer({
                   onClick={() => handleSelect(emp)}
                 >
                   <span className="month-mark-combobox__item-code">{emp.employeeCode}</span>
-                  <span className="month-mark-combobox__item-name">{emp.name}</span>
+                  <span className="month-mark-combobox__item-name">{emp.name}{emp.isExited ? " (Exited)" : ""}</span>
                 </li>
               ))
             ) : (

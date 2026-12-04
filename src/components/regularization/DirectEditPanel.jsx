@@ -695,6 +695,7 @@ export default function DirectEditPanel({ toast, onChanged }) {
         <div className="regularization-field regularization-field--full">
           <label>Employee *</label>
           <SearchableEmployeeSelectServer
+            includeExited
             value={activeForm.employeeId}
             onChange={(employeeId) => {
               if (kind === "attendance") {

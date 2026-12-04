@@ -610,6 +610,7 @@ function Attendance() {
     totalWorkingDays: '',
     // paidDays: '',
     incentiveDays: '0',
+    overtimeHours: '0',
   });
 
   const [errors, setErrors] = useState({});
@@ -647,6 +648,17 @@ function Attendance() {
     validateDays("totalWorkingDays", "Total working days", { required: true });
     validateDays("incentiveDays", "Incentive days");
 
+    const overtimeHoursErr = validateField({
+      name: "overtimeHours",
+      label: "Overtime Hours",
+      value: markMonthForm.overtimeHours,
+      kind: "number",
+      min: 0,
+    });
+    if (overtimeHoursErr) {
+      newErrors.overtimeHours = overtimeHoursErr;
+    }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -668,6 +680,7 @@ function Attendance() {
         totalWorkingDays: '',
         paidDays: '',
         incentiveDays: '0',
+        overtimeHours: '0',
       }));
       setErrors({});
     } catch (error) {
@@ -885,6 +898,7 @@ function Attendance() {
   const orgEmployeeFilter = (
     <span className="calendar-employee-filter">
       <SearchableEmployeeSelectServer
+        includeExited
         value={orgEmployeeId}
         onChange={(id) => setOrgEmployeeId(id || "")}
         placeholder="All Employees"
@@ -1047,6 +1061,7 @@ function Attendance() {
           <div className="attendance-field attendance-field--employee">
             <label htmlFor="mark-employee">Employee</label>
             <SearchableEmployeeSelectServer
+              includeExited
               value={markForm.employeeId}
               onChange={(empId) => setMarkForm((prev) => ({ ...prev, employeeId: empId }))}
               controlClassName="attendance-control"
@@ -1193,6 +1208,7 @@ function Attendance() {
               Employee
             </label>
             <SearchableEmployeeSelectServer
+              includeExited
               value={markMonthForm.employeeId}
               onChange={(empId) => handleMonthMarkChange('employeeId', empId)}
               disabled={isSubmitting}
@@ -1281,6 +1297,24 @@ function Attendance() {
               disabled={isSubmitting}
             />
             {errors.incentiveDays && <span className="month-mark-error-msg">{errors.incentiveDays}</span>}
+          </div>
+        </div>
+
+        <div className="month-mark-row">
+          <div className={`month-mark-field ${errors.overtimeHours ? 'month-mark-field--error' : ''}`}>
+            <label htmlFor="overtime-hours" className="month-mark-label">Overtime Hours (OT)</label>
+            <input
+              id="overtime-hours"
+              type="number"
+              min="0"
+              step="any"
+              placeholder="e.g., 2.5"
+              className="month-mark-control"
+              value={markMonthForm.overtimeHours}
+              onChange={(e) => handleMonthMarkChange('overtimeHours', e.target.value)}
+              disabled={isSubmitting}
+            />
+            {errors.overtimeHours && <span className="month-mark-error-msg">{errors.overtimeHours}</span>}
           </div>
         </div>
 
