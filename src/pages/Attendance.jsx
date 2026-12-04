@@ -898,6 +898,7 @@ function Attendance() {
   const orgEmployeeFilter = (
     <span className="calendar-employee-filter">
       <SearchableEmployeeSelectServer
+        includeExited
         value={orgEmployeeId}
         onChange={(id) => setOrgEmployeeId(id || "")}
         placeholder="All Employees"
@@ -1060,6 +1061,7 @@ function Attendance() {
           <div className="attendance-field attendance-field--employee">
             <label htmlFor="mark-employee">Employee</label>
             <SearchableEmployeeSelectServer
+              includeExited
               value={markForm.employeeId}
               onChange={(empId) => setMarkForm((prev) => ({ ...prev, employeeId: empId }))}
               controlClassName="attendance-control"
@@ -1206,6 +1208,7 @@ function Attendance() {
               Employee
             </label>
             <SearchableEmployeeSelectServer
+              includeExited
               value={markMonthForm.employeeId}
               onChange={(empId) => handleMonthMarkChange('employeeId', empId)}
               disabled={isSubmitting}
