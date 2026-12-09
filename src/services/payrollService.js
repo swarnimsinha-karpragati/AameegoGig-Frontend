@@ -4,6 +4,11 @@ export const previewPayroll = async (params) => {
   return API.get("/payroll/generate", { params });
 };
 
+// Counts employees with daily attendance, uploaded working days, or both for a month.
+export const getAttendanceSources = async (params) => {
+  return API.get("/payroll/attendance-sources", { params });
+};
+
 export const calculateSinglePayroll = async (data) => {
   return API.post("/payroll/calculate", data);
 };

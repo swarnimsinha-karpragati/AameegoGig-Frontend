@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Upload } from "lucide-react";
 import {
   previewPayroll,
+  getAttendanceSources,
   calculateSinglePayroll,
   calculateBulkPayroll,
   getAllPayrollRecords,
@@ -99,6 +100,8 @@ export default function Payroll() {
 
   const [confirmModal, setConfirmModal] = useState({ open: false, title: "", message: "", onConfirm: null });
   const [deleteModal, setDeleteModal] = useState({ open: false, payrollId: null });
+  // Open when employees in scope have both daily attendance and uploaded working days.
+  const [sourceChoice, setSourceChoice] = useState(null); // { summary, period, value, resolve }
   // Assistant chat history lives HERE (page level), not in the chat panel —
   // switching tabs unmounts the panel, and this keeps the conversation until refresh.
   const [agentMessages, setAgentMessages] = useState([AGENT_GREETING]);
@@ -260,11 +263,47 @@ export default function Payroll() {
     setShowAllSkipped(false);
   };
 
-  const handlePreview = async (params) => {
-    setActionLoading(true);
-    setStatusMessage({ type: "", text: "" });
+  /**
+   * Monthly payroll only: when some employees in scope have BOTH daily attendance
+   * and uploaded working days, ask which one to use. Resolves "daily" | "monthly",
+   * undefined when there is nothing to choose, or null when cancelled / the check failed.
+   */
+  const chooseAttendanceSource = async ({ month, year, payrollType, employeeIds, departmentId }) => {
+    if (payrollType === "daily") return undefined;
+    let summary;
     try {
-      const emp = employees.find((e) => e.employeeCode === params.employeeId);
+      const res = await getAttendanceSources({
+        month,
+        year,
+        employeeIds: employeeIds?.length ? employeeIds.join(",") : undefined,
+        departmentId: departmentId || undefined,
+      });
+      summary = res.data?.data;
+    } catch (error) {
+      setStatusMessage({
+        type: "error",
+        text: error.response?.data?.message || "Could not check attendance for this period. Please try again.",
+      });
+      return null;
+    }
+    if (!summary?.both) return undefined;
+    return new Promise((resolve) =>
+      setSourceChoice({ summary, period: `${MONTH_NUMBER_TO_NAME[month]} ${year}`, value: "", resolve })
+    );
+  };
+
+  const closeSourceChoice = (value) => {
+    sourceChoice?.resolve(value);
+    setSourceChoice(null);
+  };
+
+  const handlePreview = async (params) => {
+    setStatusMessage({ type: "", text: "" });
+    const emp = employees.find((e) => e.employeeCode === params.employeeId);
+    const attendanceSource = await chooseAttendanceSource({ ...params, employeeIds: emp?._id ? [emp._id] : undefined });
+    if (attendanceSource === null) return;
+    setActionLoading(true);
+    try {
       setSelectedRecord(
         enrichPayrollRecord(
           {
@@ -285,6 +324,7 @@ export default function Payroll() {
         month: monthStr,
         payrollType: params.payrollType,
         payrollDate: params.payrollDate,
+        attendanceSource,
       });
       if (res.data?.success) {
         setSelectedRecord(enrichPayrollRecord(res.data.data, employees));
@@ -304,10 +344,12 @@ export default function Payroll() {
   };
 
   const handleCalculateSingle = async (params) => {
-    setActionLoading(true);
     setStatusMessage({ type: "", text: "" });
+    const attendanceSource = await chooseAttendanceSource({ ...params, employeeIds: [params.employeeId] });
+    if (attendanceSource === null) return;
+    setActionLoading(true);
     try {
-      const res = await calculateSinglePayroll(params);
+      const res = await calculateSinglePayroll({ ...params, attendanceSource });
       if (res.data?.success) {
         setStatusMessage({
           type: "success",
@@ -328,6 +370,15 @@ export default function Payroll() {
   };
 
   const handleBulkCalculate = async (params) => {
+    setStatusMessage({ type: "", text: "" });
+    const attendanceSource = await chooseAttendanceSource(params);
+    if (attendanceSource === null) return;
+    const sourceNote =
+      attendanceSource === "daily"
+        ? " Employees with both will use daily attendance."
+        : attendanceSource === "monthly"
+          ? " Employees with both will use uploaded working days."
+          : "";
     const empCount = params.employeeIds ? params.employeeIds.length : "all";
     const deptName = params.departmentId
       ? departments.find((d) => String(d._id) === String(params.departmentId))?.name
@@ -336,7 +387,7 @@ export default function Payroll() {
     setConfirmModal({
       open: true,
       title: "Bulk Calculate",
-      message: `Calculate payroll for ${empCount} employees${scopeNote}? This will overwrite any existing calculations for this period.`,
+      message: `Calculate payroll for ${empCount} employees${scopeNote}? This will overwrite any existing calculations for this period.${sourceNote}`,
       onConfirm: async () => {
         setConfirmModal({ open: false, title: "", message: "", onConfirm: null });
         setActionLoading(true);
@@ -349,6 +400,7 @@ export default function Payroll() {
             payrollType: params.payrollType,
             payrollDate: params.payrollDate,
             departmentId: params.departmentId || undefined,
+            attendanceSource,
           });
           const data = res.data?.data;
           const skipped = data?.skipped || [];
@@ -858,6 +910,74 @@ export default function Payroll() {
           onAddAdjustment={handleAddAdjustment}
           onRemoveAdjustment={handleRemoveAdjustment}
         />
+
+        {sourceChoice && (
+          <div className="upload-overlay" onClick={() => closeSourceChoice(null)}>
+            <div
+              className="upload-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="attendance-source-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 id="attendance-source-title">Choose attendance for payroll</h2>
+              <p>
+                {sourceChoice.summary.both} employee(s) have both daily attendance and uploaded working days for{" "}
+                {sourceChoice.period}
+                {sourceChoice.summary.employees?.length
+                  ? `: ${sourceChoice.summary.employees.map((e) => e.employeeCode || e.name).join(", ")}${
+                      sourceChoice.summary.both > sourceChoice.summary.employees.length ? ", …" : ""
+                    }`
+                  : ""}
+                . Which one should payroll use for them? Employees with only one kind use that one.
+              </p>
+              <div className="attendance-source-options" role="radiogroup" aria-label="Attendance source">
+                {[
+                  {
+                    value: "daily",
+                    label: "Daily attendance",
+                    hint: "Check-ins, approved leave, week-offs and holidays",
+                  },
+                  {
+                    value: "monthly",
+                    label: "Uploaded working days",
+                    hint: "Total working days, incentive days and OT hours entered or uploaded by HR",
+                  },
+                ].map((opt) => (
+                  <label
+                    key={opt.value}
+                    className={`attendance-source-option${sourceChoice.value === opt.value ? " is-selected" : ""}`}
+                  >
+                    <input
+                      type="radio"
+                      name="attendance-source"
+                      value={opt.value}
+                      checked={sourceChoice.value === opt.value}
+                      onChange={() => setSourceChoice((prev) => ({ ...prev, value: opt.value }))}
+                    />
+                    <span>
+                      <strong>{opt.label}</strong>
+                      <small>{opt.hint}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="modal-actions" style={{ marginTop: 20 }}>
+                <button className="btn-cancel" onClick={() => closeSourceChoice(null)} type="button">
+                  Cancel
+                </button>
+                <button
+                  className="btn-primary-commit"
+                  onClick={() => closeSourceChoice(sourceChoice.value)}
+                  disabled={!sourceChoice.value}
+                  type="button"
+                >
+                  Continue
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {confirmModal.open && (
           <div className="upload-overlay" onClick={() => setConfirmModal({ open: false, title: "", message: "", onConfirm: null })}>
