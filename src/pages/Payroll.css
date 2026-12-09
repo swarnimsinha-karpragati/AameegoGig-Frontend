@@ -2467,3 +2467,15 @@ input.pm-calc-select[type="date"] {
   .pm-row-amounts { width: 100%; }
   .pm-row-right { width: 100%; justify-content: flex-start; }
 }
+
+/* Attendance source choice (daily vs uploaded working days) */
+.attendance-source-options { display: grid; gap: 10px; margin-top: 16px; }
+.attendance-source-option {
+  display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px;
+  border: 1px solid #cbd5e1; border-radius: var(--payroll-radius-control); cursor: pointer;
+}
+.attendance-source-option.is-selected { border-color: #10b981; background-color: #ecfdf5; }
+.attendance-source-option input { margin-top: 3px; accent-color: #10b981; }
+.attendance-source-option strong { display: block; font-size: 14px; color: #0f172a; }
+.attendance-source-option small { display: block; font-size: 13px; color: #64748b; margin-top: 2px; }
+.btn-primary-commit:disabled { opacity: 0.5; cursor: not-allowed; }
