@@ -148,6 +148,13 @@
   align-items: stretch;
 }
 
+/* Grid items default to their content's width: a long unwrapped leave reason
+   would widen Pending Approvals and push Manage Leave Balances off-screen.
+   Let panels shrink; the table scrolls inside its own wrapper instead. */
+.leave-layout-grid > * {
+  min-width: 0;
+}
+
 .leave-section-heading {
   margin: 0 0 12px;
   font-size: 18px;
