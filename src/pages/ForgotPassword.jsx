@@ -134,7 +134,8 @@ export default function ForgotPassword() {
                 emailOrPhone,
                 newPassword: passwordData.newPassword,
                 confirmPassword: passwordData.confirmPassword,
-                vendorCode: vendorCode.toUpperCase()
+                vendorCode: vendorCode.toUpperCase(),
+                otp: otp.join("")
             };
             await updatePassword(payload);
             alert("Password updated successfully! Redirecting to login...");
