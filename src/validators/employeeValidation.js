@@ -80,6 +80,62 @@ export const employeeValidationSchema = Yup.object().shape({
 
   location: Yup.string().trim().default(""),
 
+  // Optional per-employee shift timing override (HH:MM 24-hour). Both must be
+  // set together; blank means the department shift timing is used.
+  shiftStartTime: Yup.string()
+    .trim()
+    .matches(/^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/, {
+      message: "Shift start time must be in HH:MM 24-hour format",
+      excludeEmptyString: true,
+    })
+    .test(
+      "shift-time-pair",
+      "Shift end time is required when shift start time is set",
+      function (value) {
+        const start = String(value || "").trim();
+        const end = String(this.parent.shiftEndTime || "").trim();
+        return (!start && !end) || (Boolean(start) === Boolean(end));
+      }
+    )
+    .test(
+      "shift-time-order",
+      "Shift end time must be greater than shift start time",
+      function (value) {
+        const start = String(value || "").trim().slice(0, 5);
+        const end = String(this.parent.shiftEndTime || "").trim().slice(0, 5);
+        if (!start || !end) return true;
+        return end > start;
+      }
+    )
+    .default(""),
+
+  shiftEndTime: Yup.string()
+    .trim()
+    .matches(/^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/, {
+      message: "Shift end time must be in HH:MM 24-hour format",
+      excludeEmptyString: true,
+    })
+    .test(
+      "shift-time-pair",
+      "Shift start time is required when shift end time is set",
+      function (value) {
+        const start = String(this.parent.shiftStartTime || "").trim();
+        const end = String(value || "").trim();
+        return (!start && !end) || (Boolean(start) === Boolean(end));
+      }
+    )
+    .test(
+      "shift-time-order",
+      "Shift end time must be greater than shift start time",
+      function (value) {
+        const start = String(this.parent.shiftStartTime || "").trim().slice(0, 5);
+        const end = String(value || "").trim().slice(0, 5);
+        if (!start || !end) return true;
+        return end > start;
+      }
+    )
+    .default(""),
+
   dob: Yup.date()
     .nullable()
     .transform((value, originalValue) => (originalValue === "" ? null : value))

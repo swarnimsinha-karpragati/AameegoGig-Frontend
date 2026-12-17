@@ -11,6 +11,8 @@ const EMPLOYEE_PAYLOAD_FIELDS = [
   "departmentId",
   "department",
   "location",
+  "shiftStartTime",
+  "shiftEndTime",
   "dob",
   "bloodGroup",
   "emergencyContact",
@@ -65,6 +67,15 @@ export const buildEmployeePayload = (data, extras = {}) => {
       payload[field] = value;
     }
   });
+
+  // Always send the optional shift timing override (even when blank) so
+  // clearing it on edit falls back to the department shift timing.
+  if (data.shiftStartTime !== undefined) {
+    payload.shiftStartTime = data.shiftStartTime || "";
+  }
+  if (data.shiftEndTime !== undefined) {
+    payload.shiftEndTime = data.shiftEndTime || "";
+  }
 
   if (data.managerId === "" || data.managerId === null) {
     payload.managerId = null;

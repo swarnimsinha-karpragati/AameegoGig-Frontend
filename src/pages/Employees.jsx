@@ -142,6 +142,16 @@ export const EMPLOYEE_FORM_SECTIONS = [
       { key: "phone", label: "Phone Number", type: "tel" },
       { key: "designation", label: "Designation", required: true },
       { key: "departmentId", label: name, required: true },
+      {
+        key: "shiftStartTime",
+        label: "Shift Start Time",
+        type: "time",
+      },
+      {
+        key: "shiftEndTime",
+        label: "Shift End Time",
+        type: "time",
+      },
       { key: "location", label: "Work Location" },
       { key: "managerId", label: "Reporting Manager", type: "manager" },
       { key: "peopleManagerId", label: "People Manager", type: "people-manager" },
@@ -655,6 +665,7 @@ function EmployeesPage() {
     employeeCode: "",
     name: "", email: "", phone: "",
     designation: "", departmentId: "", location: "",
+    shiftStartTime: "", shiftEndTime: "",
     isConsultancy: false, monthlyConsultancyPay: "", tdsPercent: "",
     dob: "", bloodGroup: "", emergencyContact: "",
 
@@ -1128,28 +1139,38 @@ function EmployeesPage() {
   };
 
   const validateEmployeeField = async (name, values) => {
-    try {
-      await employeeValidationSchema.validateAt(name, values, { abortEarly: true });
-      setErrors((prev) => {
-        if (!prev[name]) return prev;
-        const next = { ...prev };
-        delete next[name];
-        return next;
-      });
-    } catch (err) {
-      // Yup validateAt unknown path par hard throw karta hai
-      // ("The schema does not contain the path: X"). Ye validation error
-      // nahi hai, isliye field par dikhane ke bajaye ignore karo.
-      if (err?.message?.includes('does not contain the path')) {
+    // The shift start/end pair depends on each other: re-check both whenever
+    // either changes so a stale "end time is required" error clears as soon
+    // as the end time is entered (and vice versa).
+    const namesToValidate =
+      name === "shiftStartTime" || name === "shiftEndTime"
+        ? ["shiftStartTime", "shiftEndTime"]
+        : [name];
+
+    for (const fieldName of namesToValidate) {
+      try {
+        await employeeValidationSchema.validateAt(fieldName, values, { abortEarly: true });
         setErrors((prev) => {
-          if (!prev[name]) return prev;
+          if (!prev[fieldName]) return prev;
           const next = { ...prev };
-          delete next[name];
+          delete next[fieldName];
           return next;
         });
-        return;
+      } catch (err) {
+        // Yup validateAt unknown path par hard throw karta hai
+        // ("The schema does not contain the path: X"). Ye validation error
+        // nahi hai, isliye field par dikhane ke bajaye ignore karo.
+        if (err?.message?.includes('does not contain the path')) {
+          setErrors((prev) => {
+            if (!prev[fieldName]) return prev;
+            const next = { ...prev };
+            delete next[fieldName];
+            return next;
+          });
+          continue;
+        }
+        setErrors((prev) => ({ ...prev, [fieldName]: err.message }));
       }
-      setErrors((prev) => ({ ...prev, [name]: err.message }));
     }
   };
 
@@ -1656,6 +1677,8 @@ function EmployeesPage() {
     ...emp,
     departmentId: emp.departmentId || emp.department || "",
     departmentName: emp.departmentName || "",
+    shiftStartTime: emp.shiftStartTime || "",
+    shiftEndTime: emp.shiftEndTime || "",
     managerId: emp.managerId?._id || emp.managerId || "",
     peopleManagerId: emp.peopleManagerId?._id || emp.peopleManagerId || "",
     dob: emp.dob ? emp.dob.split("T")[0] : "",
