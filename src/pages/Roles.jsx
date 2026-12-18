@@ -22,8 +22,73 @@ import {
 import { useRoles, useCreateRole, useUpdateRole, useDeleteRole } from "../hooks/useRoles";
 import { getRoles } from "../services/roleService";
 import { roleHasPermission, syncRolesFromServer } from "../utils/roles";
+import { useDepartments } from "../hooks/useDepartments";
 import ConfirmModal from "../components/ConfirmModal";
 import "./Roles.css";
+
+const ALERT_PERMISSION_RE = /:alert-(email|notification)$/;
+const isAlertPermission = (key) => ALERT_PERMISSION_RE.test(String(key || ""));
+
+const PERMISSION_LABELS = (() => {
+  const labels = {};
+  (ELEVATED_GROUPS || []).forEach((group) => {
+    (group.perms || []).forEach((perm) => {
+      labels[perm.key] = perm.label;
+      if (isAlertPermission(perm.key)) {
+        labels[perm.key] = `${group.label} — ${perm.label}`;
+      }
+    });
+  });
+  return labels;
+})();
+
+const permissionLabel = (key) => PERMISSION_LABELS[key] || key;
+
+// undefined / ["all"] = every department; [] = none; [ids] = only those.
+const isAllDepartments = (scope) =>
+  scope === undefined || (Array.isArray(scope) && scope.includes("all"));
+
+const selectedDepartmentIds = (scope) =>
+  Array.isArray(scope) ? scope.filter((id) => id !== "all") : [];
+
+const canonicalAlertDepartments = (map) => {
+  const out = {};
+  Object.keys(map || {})
+    .sort()
+    .forEach((key) => {
+      if (!isAlertPermission(key)) return;
+      const scope = map[key];
+      if (isAllDepartments(scope)) out[key] = ["all"];
+      else out[key] = [...new Set(selectedDepartmentIds(scope).map(String))].sort();
+    });
+  return out;
+};
+
+const validateAlertDepartmentScopes = (permissions, alertDepartments) => {
+  for (const perm of permissions || []) {
+    if (!isAlertPermission(perm)) continue;
+    const scope = alertDepartments?.[perm];
+    if (isAllDepartments(scope)) continue;
+    if (selectedDepartmentIds(scope).length === 0) {
+      return `Select at least one department or All for "${permissionLabel(perm)}".`;
+    }
+  }
+  return "";
+};
+
+// Payload map: include an explicit scope for every selected alert permission.
+const buildAlertDepartmentsPayload = (permissions, alertDepartments) => {
+  const scopes = { ...(alertDepartments || {}) };
+  (permissions || []).forEach((perm) => {
+    if (!isAlertPermission(perm)) return;
+    if (isAllDepartments(scopes[perm])) scopes[perm] = ["all"];
+  });
+  const selected = new Set((permissions || []).filter(isAlertPermission));
+  Object.keys(scopes).forEach((key) => {
+    if (!selected.has(key)) delete scopes[key];
+  });
+  return canonicalAlertDepartments(scopes);
+};
 
 const ROLE_ICON_COLORS = {
   HR: "hr",
@@ -52,7 +117,15 @@ function validateRoleName(raw) {
 
 // Permission editor: shows auto baseline + HR/Admin elevated checkboxes.
 // lockedPerms renders as a padlock (used to keep roles:manage off system roles).
-function PermEditor({ permissions, setPermissions, viewOnly, lockedPerms }) {
+function PermEditor({
+  permissions,
+  setPermissions,
+  viewOnly,
+  lockedPerms,
+  alertDepartments = {},
+  setAlertDepartments,
+  departments = [],
+}) {
   const locked = lockedPerms || new Set();
   // roles:manage (Roles & Access) sirf Administrator ke paas rehta hai —
   // Create/Edit me ye group dikhta hi nahi, kisi ko grant nahi ho sakta.
@@ -94,6 +167,73 @@ function PermEditor({ permissions, setPermissions, viewOnly, lockedPerms }) {
       });
       return next;
     });
+  };
+
+  const updateAlertScope = (permKey, nextScope) => {
+    if (viewOnly || !setAlertDepartments) return;
+    setAlertDepartments((prev) => ({ ...(prev || {}), [permKey]: nextScope }));
+  };
+
+  const toggleAllDepartments = (permKey) => {
+    const scope = alertDepartments?.[permKey];
+    updateAlertScope(permKey, isAllDepartments(scope) ? [] : ["all"]);
+  };
+
+  const toggleDepartment = (permKey, deptId) => {
+    const scope = alertDepartments?.[permKey];
+    const allIds = departments.map((d) => String(d._id));
+    const current = isAllDepartments(scope)
+      ? allIds
+      : selectedDepartmentIds(scope).map(String);
+    const next = current.includes(String(deptId))
+      ? current.filter((id) => id !== String(deptId))
+      : [...current, String(deptId)];
+    const allSelected = allIds.length > 0 && allIds.every((id) => next.includes(id));
+    updateAlertScope(permKey, allSelected ? ["all"] : next);
+  };
+
+  const renderAlertDepartmentScope = (permKey) => {
+    if (!isAlertPermission(permKey) || !permissions.has(permKey)) return null;
+    const scope = alertDepartments?.[permKey];
+    const allSelected = isAllDepartments(scope);
+    const selectedIds = selectedDepartmentIds(scope).map(String);
+    const noneSelected = !allSelected && selectedIds.length === 0;
+    return (
+      <div className="roles-alert-dept-scope">
+        <div className="roles-alert-dept-title">Send alerts for departments</div>
+        <div className="roles-alert-dept-list">
+          <label className="roles-alert-dept-option roles-alert-dept-option--all">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              disabled={viewOnly}
+              onChange={() => toggleAllDepartments(permKey)}
+            />
+            <span>All</span>
+          </label>
+          {departments.map((dept) => {
+            const id = String(dept._id);
+            const checked = allSelected || selectedIds.includes(id);
+            return (
+              <label key={id} className="roles-alert-dept-option">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={viewOnly}
+                  onChange={() => toggleDepartment(permKey, id)}
+                />
+                <span>{dept.name}</span>
+              </label>
+            );
+          })}
+        </div>
+        {noneSelected ? (
+          <p className="roles-alert-dept-error" role="alert">
+            Select at least one department or All.
+          </p>
+        ) : null}
+      </div>
+    );
   };
 
   return (
@@ -166,25 +306,28 @@ function PermEditor({ permissions, setPermissions, viewOnly, lockedPerms }) {
             {isOpen && (
               <div className="roles-perm-module-body">
                 {group.perms.map((p) => (
-                  <div key={p.key} className="roles-perm-item">
-                    {viewOnly || locked.has(p.key) ? (
-                      <ShieldCheck size={12} color={permissions.has(p.key) ? "#3b82f6" : "#cbd5e1"} />
-                    ) : (
-                      <input
-                        type="checkbox"
-                        id={`${group.key}-${p.key}`}
-                        checked={permissions.has(p.key)}
-                        onChange={() => togglePerm(p.key)}
-                      />
-                    )}
-                    <label
-                      htmlFor={viewOnly || locked.has(p.key) ? undefined : `${group.key}-${p.key}`}
-                      style={viewOnly && !permissions.has(p.key) ? { color: "#cbd5e1" } : undefined}
-                      title={locked.has(p.key) ? "Restricted for system roles" : undefined}
-                    >
-                      {p.label}
-                      {locked.has(p.key) ? " (restricted)" : ""}
-                    </label>
+                  <div key={p.key} className="roles-perm-item-wrap">
+                    <div className="roles-perm-item">
+                      {viewOnly || locked.has(p.key) ? (
+                        <ShieldCheck size={12} color={permissions.has(p.key) ? "#3b82f6" : "#cbd5e1"} />
+                      ) : (
+                        <input
+                          type="checkbox"
+                          id={`${group.key}-${p.key}`}
+                          checked={permissions.has(p.key)}
+                          onChange={() => togglePerm(p.key)}
+                        />
+                      )}
+                      <label
+                        htmlFor={viewOnly || locked.has(p.key) ? undefined : `${group.key}-${p.key}`}
+                        style={viewOnly && !permissions.has(p.key) ? { color: "#cbd5e1" } : undefined}
+                        title={locked.has(p.key) ? "Restricted for system roles" : undefined}
+                      >
+                        {p.label}
+                        {locked.has(p.key) ? " (restricted)" : ""}
+                      </label>
+                    </div>
+                    {permissions.has(p.key) ? renderAlertDepartmentScope(p.key) : null}
                   </div>
                 ))}
               </div>
@@ -196,8 +339,9 @@ function PermEditor({ permissions, setPermissions, viewOnly, lockedPerms }) {
   );
 }
 
-function ViewModal({ role, roleName, onClose }) {
+function ViewModal({ role, roleName, onClose, departments = [] }) {
   const perms = useMemo(() => new Set(role.permissions || []), [role.permissions]);
+  const alertDepartments = useMemo(() => role.alertDepartments || {}, [role.alertDepartments]);
   return (
     <div className="roles-modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="roles-modal" role="dialog" aria-modal="true">
@@ -218,7 +362,13 @@ function ViewModal({ role, roleName, onClose }) {
             </div>
             <span className="roles-modal-perm-count">{role.permissions?.length || 0} permissions</span>
           </div>
-          <PermEditor permissions={perms} setPermissions={() => { }} viewOnly />
+          <PermEditor
+            permissions={perms}
+            setPermissions={() => { }}
+            viewOnly
+            alertDepartments={alertDepartments}
+            departments={departments}
+          />
         </div>
         <div className="roles-modal-footer">
           <button type="button" className="roles-modal-cancel-btn" onClick={onClose}>
@@ -230,9 +380,16 @@ function ViewModal({ role, roleName, onClose }) {
   );
 }
 
-function EditModal({ role, roleName, existingNames, onSave, onClose }) {
+function EditModal({ role, roleName, existingNames, onSave, onClose, departments = [] }) {
   const [permissions, setPermissions] = useState(() => new Set(role.permissions || []));
   const [initialPermissions] = useState(() => new Set(role.permissions || []));
+  const [alertDepartments, setAlertDepartments] = useState(() => ({
+    ...(role.alertDepartments || {}),
+  }));
+  const [initialAlertDepartments] = useState(() =>
+    canonicalAlertDepartments(role.alertDepartments || {})
+  );
+  const [alertError, setAlertError] = useState("");
   const [editName, setEditName] = useState(roleName);
   const [editDesc, setEditDesc] = useState(role.description || "");
   const [editNameError, setEditNameError] = useState("");
@@ -258,7 +415,10 @@ function EditModal({ role, roleName, existingNames, onSave, onClose }) {
   const metaChanged =
     (!isSystem && normalizedEditName !== roleName) ||
     editDesc.trim() !== (role.description || "");
-  const hasChanges = permsChanged || metaChanged;
+  const alertsChanged =
+    JSON.stringify(canonicalAlertDepartments(alertDepartments)) !==
+    JSON.stringify(initialAlertDepartments);
+  const hasChanges = permsChanged || metaChanged || alertsChanged;
 
   const handleSave = () => {
     if (!isSystem) {
@@ -272,10 +432,23 @@ function EditModal({ role, roleName, existingNames, onSave, onClose }) {
         return;
       }
     }
+    const existing = { ...(alertDepartments || {}) };
+    for (const perm of permissions) {
+      if (!isAlertPermission(perm)) continue;
+      const scope = existing[perm];
+      if (isAllDepartments(scope)) existing[perm] = ["all"];
+    }
+    const scopeError = validateAlertDepartmentScopes(permissions, existing);
+    if (scopeError) {
+      setAlertError(scopeError);
+      return;
+    }
+    setAlertError("");
     setEditNameError("");
     onSave(roleName, [...permissions], {
       roleName: isSystem ? roleName : normalizedEditName,
       description: editDesc.trim(),
+      alertDepartments: buildAlertDepartmentsPayload(permissions, alertDepartments),
     });
   };
 
@@ -337,7 +510,23 @@ function EditModal({ role, roleName, existingNames, onSave, onClose }) {
               </div>
             </div>
           </div>
-          <PermEditor permissions={permissions} setPermissions={setPermissions} viewOnly={false} lockedPerms={lockedPerms} />
+          <PermEditor
+            permissions={permissions}
+            setPermissions={setPermissions}
+            viewOnly={false}
+            lockedPerms={lockedPerms}
+            alertDepartments={alertDepartments}
+            setAlertDepartments={(updater) => {
+              setAlertError("");
+              setAlertDepartments(updater);
+            }}
+            departments={departments}
+          />
+          {alertError ? (
+            <p className="roles-field-error" role="alert" style={{ marginTop: "8px" }}>
+              {alertError}
+            </p>
+          ) : null}
         </div>
         <div className="roles-modal-footer">
           <button type="button" className="roles-modal-cancel-btn" onClick={onClose}>
@@ -381,6 +570,7 @@ export default function Roles() {
   const [permError, setPermError] = useState("");
   const [newRoleDesc, setNewRoleDesc] = useState("");
   const [newRolePerms, setNewRolePerms] = useState(() => new Set(BASELINE_PERMISSIONS));
+  const [newRoleAlertDepartments, setNewRoleAlertDepartments] = useState({});
 
   const user = useMemo(() => {
     try {
@@ -391,6 +581,9 @@ export default function Roles() {
   }, []);
 
   const isAdmin = roleHasPermission(user?.role, "roles:manage");
+  const { data: departments = [] } = useDepartments(user?.vendorId, {
+    enabled: Boolean(isAdmin && user?.vendorId),
+  });
 
   const { data: backendRoles } = useRoles({ enabled: isAdmin });
   const createRoleMutation = useCreateRole();
@@ -414,6 +607,7 @@ export default function Roles() {
         baselinePermissions: rb.baselinePermissions || BASELINE_PERMISSIONS,
         isSystem: Boolean(rb.isSystem),
         isAdmin: Boolean(rb.isAdmin),
+        alertDepartments: rb.alertDepartments || {},
         _id: rb._id,
       };
     });
@@ -427,6 +621,10 @@ export default function Roles() {
     const roleDef = roles[roleName];
     const requestedKey = (meta.roleName || "").trim().replace(/\s+/g, "_") || roleName;
     const newDescription = meta.description !== undefined ? meta.description : (roleDef.description || "");
+    const newAlertDepartments =
+      meta.alertDepartments !== undefined
+        ? buildAlertDepartmentsPayload(permissions, meta.alertDepartments)
+        : (roleDef.alertDepartments || {});
     const renamed = requestedKey !== roleName;
     const updated = { ...roles };
     if (renamed) delete updated[roleName];
@@ -435,6 +633,7 @@ export default function Roles() {
       displayName: renamed ? requestedKey : (roleDef.displayName || roleName),
       description: newDescription,
       permissions,
+      alertDepartments: newAlertDepartments,
     };
     persistRoles(updated);
     if (roleDef?._id) {
@@ -444,6 +643,7 @@ export default function Roles() {
           displayName: renamed ? requestedKey : (roleDef.displayName || roleName),
           description: newDescription,
           permissions,
+          alertDepartments: newAlertDepartments,
         } });
         const savedRole = response.data?.role;
         if (savedRole?.roleName) {
@@ -516,6 +716,7 @@ export default function Roles() {
             baselinePermissions: rb.baselinePermissions || BASELINE_PERMISSIONS,
             isSystem: Boolean(rb.isSystem),
             isAdmin: Boolean(rb.isAdmin),
+            alertDepartments: rb.alertDepartments || {},
             _id: rb._id,
           };
         });
@@ -580,6 +781,18 @@ export default function Roles() {
     }
     // Safety: roles:manage kabhi grant nahi hoga (Admin-only).
     const cleanPerms = [...newRolePerms].filter((perm) => perm !== "roles:manage");
+    const createScopes = { ...(newRoleAlertDepartments || {}) };
+    for (const perm of cleanPerms) {
+      if (isAlertPermission(perm) && isAllDepartments(createScopes[perm])) {
+        createScopes[perm] = ["all"];
+      }
+    }
+    const scopeError = validateAlertDepartmentScopes(cleanPerms, createScopes);
+    if (scopeError) {
+      setPermError(scopeError);
+      return;
+    }
+    const cleanAlertDepartments = buildAlertDepartmentsPayload(cleanPerms, createScopes);
     const updated = {
       ...roles,
       [name]: {
@@ -587,6 +800,7 @@ export default function Roles() {
         description: newRoleDesc.trim() || "Custom role",
         isSystem: false,
         permissions: cleanPerms,
+        alertDepartments: cleanAlertDepartments,
       },
     };
     persistRoles(updated);
@@ -597,6 +811,7 @@ export default function Roles() {
         description: newRoleDesc.trim() || "Custom role",
         permissions: cleanPerms,
         baselinePermissions: BASELINE_PERMISSIONS,
+        alertDepartments: cleanAlertDepartments,
       });
       const dbRole = res.data?.role;
       if (dbRole?.roleName) {
@@ -629,6 +844,7 @@ export default function Roles() {
     setPermError("");
     setNewRoleDesc("");
     setNewRolePerms(new Set(BASELINE_PERMISSIONS));
+    setNewRoleAlertDepartments({});
     setShowCreate(false);
   };
 
@@ -734,7 +950,12 @@ export default function Roles() {
         </div>
 
         {viewRole && (
-          <ViewModal role={viewRole.role} roleName={viewRole.roleName} onClose={() => setViewRole(null)} />
+          <ViewModal
+            role={viewRole.role}
+            roleName={viewRole.roleName}
+            departments={departments}
+            onClose={() => setViewRole(null)}
+          />
         )}
 
         {editRole && (
@@ -742,6 +963,7 @@ export default function Roles() {
             role={editRole.role}
             roleName={editRole.roleName}
             existingNames={Object.keys(roles)}
+            departments={departments}
             onSave={handleSavePermissions}
             onClose={() => setEditRole(null)}
           />
@@ -816,7 +1038,14 @@ export default function Roles() {
                 </div>
                 <p className={`roles-field-error${permError ? "" : " roles-field-error--empty"}`} role={permError ? "alert" : undefined}>{permError || " "}</p>
 
-                <PermEditor permissions={newRolePerms} setPermissions={(updater) => { setPermError(""); setNewRolePerms(updater); }} viewOnly={false} />
+                <PermEditor
+                  permissions={newRolePerms}
+                  setPermissions={(updater) => { setPermError(""); setNewRolePerms(updater); }}
+                  viewOnly={false}
+                  alertDepartments={newRoleAlertDepartments}
+                  setAlertDepartments={(updater) => { setPermError(""); setNewRoleAlertDepartments(updater); }}
+                  departments={departments}
+                />
               </div>
 
               <div className="roles-modal-footer">

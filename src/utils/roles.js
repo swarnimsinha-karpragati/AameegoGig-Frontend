@@ -609,6 +609,7 @@ const mergeBackendRoles = (backendRoles) => {
       permissions: rb.permissions || [],
       baselinePermissions: rb.baselinePermissions || BASELINE_PERMISSIONS,
       isSystem: Boolean(rb.isSystem),
+      alertDepartments: rb.alertDepartments || {},
       _id: rb._id,
     };
   });
@@ -626,6 +627,7 @@ export const rolesCatalogKey = (roles) => {
         k,
         [...((obj[k] && obj[k].permissions) || [])].sort(),
         (obj[k] && obj[k].displayName) || "",
+        obj[k] && obj[k].alertDepartments ? obj[k].alertDepartments : {},
       ])
   );
 };
